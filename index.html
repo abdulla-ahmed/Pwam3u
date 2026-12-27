@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>مشغّل M3U</title>
+<meta name="theme-color" content="#13233a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#13233a;--panel:#1c3150;--line:#2e4a70;--text:#eef3fa;--mute:#9db0ca;--on:#ffc247}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "IBM Plex Sans Arabic",system-ui,sans-serif;padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:2;background:var(--bg);padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--line)}
+.row{display:flex;gap:8px;margin-bottom:8px}
+input,select,button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-width:0}
+input,select{width:100%}
+button{cursor:pointer;white-space:nowrap}
+button[aria-pressed=true]{background:var(--on);color:var(--bg);border-color:var(--on);font-weight:600}
+nav button{flex:1}
+:focus-visible{outline:2px solid var(--on)}
+main{padding:12px}
+#grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));align-items:start}
+#grid.groups{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.card{display:flex;flex-direction:column;gap:6px;min-width:0;text-align:start;padding:6px;white-space:normal;overflow-wrap:anywhere;font-size:13px}
+.groups .card{flex-direction:row;justify-content:space-between;align-items:center;padding:14px;font-size:15px}
+.pic{position:relative;flex:none;width:100%;padding-top:150%;background:#0d192b;border-radius:5px;overflow:hidden;color:var(--mute);font-size:36px}
+.live .pic{padding-top:100%}
+.name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4;height:2.8em;flex:none}
+footer{position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;gap:8px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line)}
+footer button{flex:1;padding:12px;background:var(--bg);font-weight:600}
+.live .now,.live .next{height:1.5em;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero{position:relative;height:340px;border-radius:12px;overflow:hidden;background:var(--panel);display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:16px}
+.hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 30%,var(--bg))}
+.hero h2,.hero button{position:relative;z-index:1;margin:6px 0}
+.sec{display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px}.sec h3{margin:0}
+.strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px}.strip .card{flex:0 0 115px}.strip.live .card{flex-basis:140px}
+#setup fieldset{border:1px solid var(--line);border-radius:8px}
+.pic span{position:absolute;inset:0;display:grid;place-items:center}
+.pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.live .pic img{padding:8px}
+.info{min-width:0;flex:1}
+.now{color:var(--on);font-size:13px}.next{color:var(--mute);font-size:12px}
+.bar{height:3px;background:var(--line);margin:3px 0}.bar i{display:block;height:100%;background:var(--on)}
+dialog{width:min(900px,100%);max-height:92dvh;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px}
+video{width:100%;max-height:50dvh;background:#000}
+#list button{display:block;width:100%;text-align:start;margin-top:6px;white-space:normal}
+#msg{color:var(--mute);margin:8px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <nav class="row" style="flex:1;margin:0">
+      <button data-t="live" aria-pressed="true">مباشر</button>
+      <button data-t="movie" aria-pressed="false">أفلام</button>
+      <button data-t="series" aria-pressed="false">مسلسلات</button>
+    </nav>
+    <button id="cfg">المصدر</button>
+  </div>
+  <div class="row" style="margin:0"><input id="q" type="search" placeholder="بحث"></div>
+</header>
+<main>
+  <form id="setup">
+    <fieldset><legend>Xtream Codes</legend>
+      <p><label>الخادم<input id="host" dir="ltr" placeholder="http://server.com:8080"></label></p>
+      <p><label>اسم المستخدم<input id="user" dir="ltr" autocomplete="username"></label></p>
+      <p><label>كلمة المرور<input id="pass" dir="ltr" type="password" autocomplete="current-password"></label></p>
+    </fieldset>
+    <p>أو</p>
+    <p><label>رابط M3U<input id="url" dir="ltr" placeholder="https://.../list.m3u"></label></p>
+    <p><label>أو ملف من جهازك<input id="file" type="file" accept=".m3u,.m3u8,.txt"></label></p>
+    <p><label>رابط EPG بصيغة XMLTV (اختياري)<input id="epgUrl" dir="ltr" placeholder="https://.../epg.xml.gz"></label></p>
+    <p><label>وسيط CORS (اختياري)<input id="proxy" dir="ltr" placeholder="https://proxy.example/?url="></label></p>
+    <div class="row"><button>تحميل القائمة</button><button type="button" id="clear">مسح الخانات</button></div>
+    <p class="next">نسخة 13</p>
+  </form>
+  <div id="msg" role="status"></div>
+  <p id="stat" class="next"></p>
+  <div id="homeview" hidden></div>
+  <div id="grid"></div>
+  <p><button id="more" hidden>عرض المزيد</button></p>
+</main>
+<footer><button type="button" id="back">› رجوع</button><button type="button" id="home">⌂ الرئيسية</button><button type="button" id="opts">⚙ الضبط</button></footer>
+<dialog id="settings">
+  <p><label>مشغّل الأفلام والمسلسلات<select id="pvod"></select></label></p>
+  <p><label>مشغّل البث المباشر<select id="plive"></select></label></p>
+  <p><label>عرض المشغّل الداخلي<select id="full"><option value="">نافذة صغيرة</option><option value="1">ملء الشاشة</option></select></label></p>
+  <p class="next">يجب أن يكون المشغّل الخارجي مثبتاً على الهاتف.</p>
+  <form method="dialog"><button>حفظ</button></form>
+</dialog>
+<dialog id="dlg">
+  <div class="row"><strong id="title" style="flex:1"></strong><button id="close">› رجوع</button></div>
+  <video id="video" controls playsinline></video>
+  <div class="row"><button id="copy">نسخ رابط البث</button><button id="ext">مشغّل خارجي</button><button id="fs">ملء الشاشة</button></div>
+  <div id="list"></div>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.7.3/dist/mpegts.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let atHome=true,hero=null,series=null,seriesY=0,group=null,icons={},data={live:[],movie:[],series:[]},epg={},tab='live',shown=120,hls,ts,current='';
+
+// تخزين القائمة في IndexedDB لأنها قد تكون كبيرة
+const db=new Promise((ok,no)=>{const r=indexedDB.open('m3u',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function store(k,v){const d=await db;return new Promise((ok,no)=>{const s=d.transaction('kv',v===undefined?'readonly':'readwrite').objectStore('kv');const r=v===undefined?s.get(k):s.put(v,k);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+
+async function getText(url){
+  const p=$('proxy').value.trim();
+  const t0=Date.now();let size=0;
+  const tick=setInterval(()=>$('msg').textContent=`جارٍ التحميل… ${Math.round((Date.now()-t0)/1000)} ثانية، ${(size/1048576).toFixed(1)} ميغابايت`,1000);
+  let b;
+  try{
+    const res=await fetch(p?p+encodeURIComponent(url):url);
+    if(!res.ok)throw new Error('الخادم أو الوسيط رد بالرمز '+res.status);
+    const reader=res.body.getReader(),parts=[];
+    for(;;){const {done,value}=await reader.read();if(done)break;parts.push(value);size+=value.length}
+    b=new Uint8Array(await new Blob(parts).arrayBuffer());
+  }catch(e){
+    throw new Error(`${e.message} (بعد ${((Date.now()-t0)/1000).toFixed(1)} ثانية، وصل ${(size/1048576).toFixed(1)} ميغابايت)`);
+  }finally{clearInterval(tick)}
+  if(b[0]===31&&b[1]===139) // gzip
+    return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return new TextDecoder().decode(b);
+}
+
+function parse(text){
+  const out={live:[],movie:[],series:[]},shows=new Map();let it=null,grp='';
+  for(let line of text.split(/\r?\n/)){
+    line=line.trim();
+    if(line.startsWith('#EXTINF')){
+      const a={};for(const m of line.matchAll(/([\w-]+)=(?:"([^"]*)"|([^\s",]+))/g))a[m[1].toLowerCase()]=m[2]??m[3];
+      const name=line.replace(/[\w-]+="[^"]*"/g,'').split(',').slice(1).join(',').trim()||a['tvg-name']||'بدون اسم';
+      it={name,logo:(a['tvg-logo']||a['logo']||a['tvg-poster']||a['poster']||'').trim(),group:a['group-title']||'',id:a['tvg-id']};
+    }else if(line.startsWith('#EXTGRP:')){grp=line.slice(8).trim();
+    }else if(line&&!line.startsWith('#')&&it){
+      it.url=line;it.group||=grp||'بدون مجموعة';
+      const ep=it.name.match(/^(.*?)[\s._-]*(S\d{1,2}[\s._-]*E\d{1,4})/i);
+      if(/\/series\//i.test(line)||ep){
+        const title=(ep&&ep[1].trim())||it.name,key=it.group+'|'+title;
+        if(!shows.has(key)){const s={name:title,logo:it.logo,group:it.group,eps:[]};shows.set(key,s);out.series.push(s)}
+        shows.get(key).eps.push(it);
+      }else if(/\/movie\/|\.(mp4|mkv|avi|mov)(\?|$)/i.test(line)||/movie|film|vod|أفلام|افلام/i.test(it.group))out.movie.push(it);
+      else out.live.push(it);
+      it=null;
+    }
+  }
+  return out;
+}
+
+const norm=s=>(s||'').toLowerCase().trim();
+const time=s=>{const m=s.match(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?\s*([+-]\d{4})?/);if(!m)return 0;
+  const z=m[7]?m[7].slice(0,3)+':'+m[7].slice(3):'Z';return Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]||'00'}${z}`)};
+function parseEpg(xml){
+  const d=new DOMParser().parseFromString(xml,'text/xml'),names={},by={},now=Date.now();icons={};
+  for(const c of d.querySelectorAll('channel')){
+    names[c.id]=[...c.querySelectorAll('display-name')].map(n=>norm(n.textContent));
+    const src=c.querySelector('icon')?.getAttribute('src');
+    if(src)for(const k of [norm(c.id),...names[c.id]])icons[k]=src;
+  }
+  for(const p of d.querySelectorAll('programme')){
+    const start=time(p.getAttribute('start')||''),stop=time(p.getAttribute('stop')||'');
+    if(stop<now||start>now+864e5)continue;
+    const id=p.getAttribute('channel'),item={start,stop,title:p.querySelector('title')?.textContent||''};
+    for(const k of [norm(id),...(names[id]||[])])(by[k]||=[]).push(item);
+  }
+  for(const k in by)by[k]=[...new Set(by[k])].sort((a,b)=>a.start-b.start);
+  return by;
+}
+const guide=c=>(epg[norm(c.id)]||epg[norm(c.name)]||[]).filter(p=>p.stop>Date.now());
+const hm=t=>new Date(t).toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'});
+
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
+// المصدر الأصلي، ثم وسيط صور عام، ثم أيقونة EPG
+function sources(c){
+  const out=[];
+  for(let u of [c.logo,icons[norm(c.id)]||icons[norm(c.name)]]){
+    if(!u)continue;
+    if(u.startsWith('//'))u='https:'+u;
+    out.push(u);
+    if(/^https?:/i.test(u)&&!/username|password|token|@/i.test(u))out.push('https://wsrv.nl/?url='+encodeURIComponent(u));
+  }
+  return out;
+}
+function card(c){
+  const b=el('button','card'),pic=el('div','pic'),info=el('div','info');
+  pic.append(el('span','',c.name.charAt(0)));
+  const list=sources(c);
+  if(list.length){const i=el('img');i.loading='lazy';i.alt='';i.referrerPolicy='no-referrer';
+    i.onerror=()=>list.length?i.src=list.shift():i.remove();i.onload=()=>pic.firstChild.hidden=true;i.src=list.shift();pic.append(i)}
+  info.append(el('div','name',c.name));
+  if(tab==='live'){
+    const g=guide(c),n=g[0]?.start<=Date.now()?g[0]:null,x=g[n?1:0];
+    const bar=el('div','bar'),f=el('i');f.style.width=n?(Date.now()-n.start)/(n.stop-n.start)*100+'%':'0';bar.append(f);
+    info.append(el('div','now',n?.title),bar,el('div','next',x?hm(x.start)+' '+x.title:''));
+  }
+  if(c.eps)info.append(el('div','next','الحلقات: '+c.eps.length));
+  b.append(pic,info);b.onclick=()=>open_(c);return b;
+}
+function renderHome(){
+  const box=$('homeview');box.replaceChildren();
+  const go=(c,t)=>{tab=t;open_(c)};
+  // أحدث 7 أفلام لها بوستر، واحد لكل يوم
+  const day=Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
+  if(hero?.day!==day){
+    const movies=data.movie.filter(c=>c.logo).reverse(); // M3U: آخر الملف هو الأحدث
+    if(movies.some(c=>c.added))movies.sort((a,b)=>(b.added||0)-(a.added||0));
+    const list=movies.slice(0,7);
+    hero={day,item:list.length?[list[day%list.length],'movie']:null};
+  }
+  if(hero.item){const [c,t]=hero.item,h=el('div','hero'),i=el('img'),list=sources(c),b=el('button','',t==='movie'?'▶ تشغيل':'عرض الحلقات');
+    i.alt='';i.referrerPolicy='no-referrer';i.onerror=()=>list.length?i.src=list.shift():i.remove();i.src=list.shift();
+    b.onclick=()=>go(c,t);h.append(i,el('h2','',c.name),b);box.append(h)}
+  for(const [t,label] of [['movie','أفلام'],['series','مسلسلات'],['live','مباشر']]){
+    if(!data[t].length)continue;
+    const head=el('div','sec'),all=el('button','','عرض الكل'),strip=el('div','strip '+t),old=tab;
+    all.onclick=()=>document.querySelector(`[data-t=${t}]`).click();
+    head.append(el('h3','',label),all);
+    tab=t;for(const c of data[t].slice(0,15)){const b=card(c);b.onclick=()=>go(c,t);strip.append(b)}tab=old;
+    box.append(head,strip);
+  }
+}
+function render(){
+  if(!$('setup').hidden){$('more').hidden=true;$('homeview').hidden=true;return}
+  const onHome=atHome&&!series;
+  $('homeview').hidden=!onHome;$('grid').hidden=onHome;
+  for(const b of document.querySelectorAll('[data-t]'))b.setAttribute('aria-pressed',!atHome&&b.dataset.t===tab);
+  if(onHome){$('more').hidden=true;$('msg').textContent='';renderHome();return}
+  if(series){
+    $('grid').className='groups';$('more').hidden=true;$('msg').textContent=series.name;
+    $('grid').replaceChildren(...series.eps.map(e=>{const b=el('button','card',e.name);b.onclick=()=>open_(e);return b}));
+    return;
+  }
+  const q=norm($('q').value),ready=$('setup').hidden||data.live.length+data.movie.length+data.series.length>0;
+  const tiles=group===null&&!q;
+  $('grid').className=tiles?'groups':tab;
+  let items;
+  if(tiles){
+    const n=new Map();for(const c of data[tab])n.set(c.group,(n.get(c.group)||0)+1);
+    items=[...n];
+    $('grid').replaceChildren(...items.map(([name,count])=>{
+      const b=el('button','card');b.append(el('span','',name),el('span','next',String(count)));
+      b.onclick=()=>{history.pushState({v:'group'},'');group=name;shown=120;render();scrollTo(0,0)};return b}));
+    $('more').hidden=true;
+  }else{
+    items=data[tab].filter(c=>(group===null||c.group===group)&&(!q||norm(c.name).includes(q)));
+    $('grid').replaceChildren(...items.slice(0,shown).map(card));
+    $('more').hidden=items.length<=shown;
+  }
+  $('msg').textContent=ready&&!items.length?'لا توجد عناصر هنا. غيّر القسم أو البحث.':(group||'');
+}
+function groups(){series=null;group=null;shown=120;render()}
+
+const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const players=ios?{vlc:'VLC',infuse:'Infuse'}:{any:'اختيار من الهاتف',
+  'org.videolan.vlc':'VLC','com.mxtech.videoplayer.ad':'MX Player','com.mxtech.videoplayer.pro':'MX Player Pro','com.brouken.player':'Just Player'};
+for(const id of ['pvod','plive']){
+  $(id).append(new Option('المشغّل الداخلي','internal'),...Object.entries(players).map(([v,t])=>new Option(t,v)));
+  try{$(id).value=localStorage[id]||'internal'}catch{}
+  $(id).onchange=()=>{try{localStorage[id]=$(id).value}catch{}};
+}
+try{$('full').value=localStorage.full||''}catch{}
+$('full').onchange=()=>{try{localStorage.full=$('full').value}catch{}};
+function fullscreen(){const v=$('video'),no=()=>{};
+  if(v.requestFullscreen)v.requestFullscreen().catch(no);
+  else if(v.readyState)v.webkitEnterFullscreen?.();
+  else v.addEventListener('loadedmetadata',()=>v.webkitEnterFullscreen?.(),{once:true})}
+$('fs').onclick=fullscreen;
+$('opts').onclick=()=>$('settings').showModal();
+const pref=()=>$(tab==='live'?'plive':'pvod').value||'internal';
+let item;
+function external(c,p){
+  stop(); // حتى لا يبقى اتصالان بالخط
+  const u=encodeURIComponent(c.url);
+  if(ios){location.href=(p==='infuse'?'infuse://x-callback-url/play?url=':'vlc-x-callback://x-callback-url/stream?url=')+u;return}
+  const scheme=c.url.split(':')[0];
+  location.href=`intent://${c.url.slice(scheme.length+3)}#Intent;scheme=${scheme};type=video/*;${players[p]&&p!=='any'?'package='+p+';':''}S.title=${encodeURIComponent(c.name)};end`;
+}
+$('ext').onclick=()=>external(item,pref(item)==='internal'?(ios?'vlc':'any'):pref(item));
+function stop(){hls?.destroy();ts?.destroy();hls=ts=null;const v=$('video');v.pause();v.removeAttribute('src');v.load()}
+function play(c){
+  stop();item=c;current=c.url;$('title').textContent=c.name;
+  const v=$('video'),path=c.url.split('?')[0];
+  if(/\.m3u8$/i.test(path)&&window.Hls?.isSupported()){hls=new Hls();hls.loadSource(c.url);hls.attachMedia(v)}
+  else if((/\.ts$/i.test(path)||(tab==='live'&&!/\.\w{2,4}$/.test(path)))&&window.mpegts?.isSupported()){ts=mpegts.createPlayer({type:'mpegts',isLive:true,url:c.url});ts.attachMediaElement(v);ts.load()}
+  else v.src=c.url;
+  v.play()?.catch(()=>{});
+  if($('full').value)fullscreen();
+}
+async function xtream(){
+  let base=$('host').value.trim().replace(/\/(get|player_api)\.php.*$/,'').replace(/\/+$/,'');
+  if(!/^https?:\/\//i.test(base))base='http://'+base;
+  const u=encodeURIComponent($('user').value.trim()),p=encodeURIComponent($('pass').value.trim());
+  const api=`${base}/player_api.php?username=${u}&password=${p}`;
+  const get=async q=>JSON.parse(await getText(api+q));
+  const auth=await get('');
+  if(!auth.user_info||auth.user_info.auth==0)throw new Error('بيانات الدخول غير صحيحة');
+  const out={base,u,p};
+  for(const [t,cat,list] of [['live','live','live_streams'],['movie','vod','vod_streams'],['series','series','series']]){
+    const cats=await get(`&action=get_${cat}_categories`),items=await get(`&action=get_${list}`);
+    const order=new Map(cats.map((c,i)=>[String(c.category_id),[i,c.category_name]]));
+    const find=x=>order.get(String(x.category_id))||[1e9,'بدون مجموعة'];
+    out[t]=items.sort((a,b)=>find(a)[0]-find(b)[0]).map(x=>{
+      const c={name:String(x.name||''),group:find(x)[1],logo:x.stream_icon||x.cover||''};
+      c.added=+x.added||0;
+      if(t==='series')c.sid=x.series_id;
+      else{c.id=x.epg_channel_id;c.url=t==='live'?`${base}/live/${u}/${p}/${x.stream_id}.m3u8`:`${base}/movie/${u}/${p}/${x.stream_id}.${x.container_extension||'mp4'}`}
+      return c;
+    });
+  }
+  return out;
+}
+async function episodes(c){
+  const {base,u,p}=data;
+  const info=JSON.parse(await getText(`${base}/player_api.php?username=${u}&password=${p}&action=get_series_info&series_id=${c.sid}`));
+  c.eps=Object.entries(info.episodes||{}).flatMap(([season,list])=>list.map(e=>({
+    name:`S${season} E${e.episode_num} ${e.title||''}`,url:`${base}/series/${u}/${p}/${e.id}.${e.container_extension||'mp4'}`})));
+}
+async function open_(c){
+  if(c.sid&&!c.eps){
+    $('msg').textContent='جارٍ تحميل الحلقات…';
+    try{await episodes(c);$('msg').textContent=group||''}catch(e){$('msg').textContent='تعذّر تحميل الحلقات: '+e.message;return}
+  }
+  if(c.eps){history.pushState({v:'series'},'');seriesY=scrollY;series=c;render();scrollTo(0,0);return}
+  if(pref(c)!=='internal')return external(c,pref(c));
+  history.pushState({v:'dlg'},'');
+  const list=$('list');list.replaceChildren();$('dlg').showModal();
+  play(c);
+  if(tab==='live')for(const p of guide(c).slice(0,12))list.append(el('p','next',hm(p.start)+' - '+hm(p.stop)+'  '+p.title));
+}
+$('video').onerror=()=>{if($('video').getAttribute('src'))$('title').textContent='تعذّر التشغيل هنا. اضغط «مشغّل خارجي».'};
+$('dlg').onclose=()=>{stop();if(history.state?.v==='dlg')history.back()};
+$('close').onclick=()=>$('dlg').close();
+$('copy').onclick=()=>navigator.clipboard.writeText(current).then(()=>$('copy').textContent='نُسخ الرابط');
+
+async function loadEpg(url){
+  if(!url)return;
+  try{$('msg').textContent='جارٍ تحميل دليل البرامج…';epg=parseEpg(await getText(url));render()}
+  catch(e){$('msg').textContent='تعذّر تحميل EPG: '+e.message}
+}
+function use(src){
+  data=typeof src==='string'?parse(src):src;hero=null;atHome=true;
+  const found=data.live.length+data.movie.length+data.series.length;
+  if(!found)throw new Error('الملف لا يحتوي قنوات');
+  $('setup').hidden=true;$('grid').hidden=false;groups();
+  const all=[...data.live,...data.movie,...data.series],withLogo=all.filter(c=>c.logo);
+  $('stat').textContent=`روابط الصور في القائمة: ${withLogo.length} من ${all.length}، منها http: ${withLogo.filter(c=>/^http:/i.test(c.logo)).length}`;
+  if(typeof src!=='string')return $('epgUrl').value.trim()||`${data.base}/xmltv.php?username=${data.u}&password=${data.p}`;
+  return $('epgUrl').value.trim()||src.slice(0,2000).match(/(?:url-tvg|x-tvg-url)="([^",]+)/)?.[1];
+}
+$('setup').onsubmit=async e=>{
+  e.preventDefault();$('msg').textContent='جارٍ التحميل…';
+  try{
+    const f=$('file').files[0],u=$('url').value.trim();
+    const x=!f&&$('host').value.trim();
+    if(!f&&!u&&!x)throw new Error('أدخل بيانات Xtream أو رابطاً أو ملفاً');
+    const text=f?await f.text():x?await xtream():await getText(u);
+    epg={};const epgLink=use(text);
+    try{for(const id of ['url','epgUrl','proxy','host','user','pass'])localStorage[id]=$(id).value;await store('list',text);localStorage.src=f?'file':'net';localStorage.updated=Date.now()}catch{}
+    loadEpg(epgLink);
+  }catch(err){$('msg').textContent='تعذّر التحميل: '+err.message+'. إذا كان الرابط صحيحاً فقد يمنعه CORS، جرّب رفع الملف.'}
+};
+document.querySelector('nav').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;atHome=false;
+  for(const b of e.currentTarget.children)b.setAttribute('aria-pressed',b===e.target);
+  if(loaded()){$('setup').hidden=true;$('grid').hidden=false;$('msg').textContent=''}groups()};
+$('q').oninput=()=>{series=null;atHome=false;shown=120;render()};
+$('back').onclick=()=>{
+  if(!$('setup').hidden){if(loaded())setup(false);return}
+  if(series){if(history.state?.v==='series')history.back();else{series=null;render()}return}
+  $('q').value='';if(group!==null&&history.state?.v==='group')history.back();else groups()};
+addEventListener('popstate',e=>{
+  if($('dlg').open)return $('dlg').close();
+  if(e.state?.v==='series')return;
+  if(series){series=null;render();scrollTo(0,seriesY);return}
+  if(e.state?.v!=='group'){$('q').value='';groups()}
+});
+$('more').onclick=()=>{shown+=120;render()};
+function setup(open){$('setup').hidden=!open;$('grid').hidden=open;if(open){$('more').hidden=true;$('homeview').hidden=true;scrollTo(0,0)}else render()}
+let wantSetup=false;
+$('cfg').onclick=()=>{wantSetup=true;setup(true)};
+const loaded=()=>data.live.length+data.movie.length+data.series.length>0;
+$('home').onclick=()=>{$('q').value='';series=null;group=null;atHome=true;shown=120;$('msg').textContent='';
+  setup(!loaded());scrollTo(0,0)};
+$('clear').onclick=()=>{
+  for(const id of ['url','epgUrl','proxy','host','user','pass']){$(id).value='';try{localStorage.removeItem(id)}catch{}}
+  $('file').value='';$('msg').textContent='';};
+
+(async()=>{
+  try{for(const id of ['url','epgUrl','proxy','host','user','pass'])$(id).value=localStorage[id]||'';
+    const t=await store('list');if(t){const link=use(t);if(wantSetup)setup(true);
+      if(!wantSetup&&localStorage.src==='net'&&Date.now()-localStorage.updated>864e5)$('setup').requestSubmit();else loadEpg(link)}}catch{}
+})();
+setInterval(()=>{if(tab==='live'&&!atHome&&!$('dlg').open)render()},60000);
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
